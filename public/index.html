@@ -415,7 +415,12 @@ const API = "https://script.google.com/macros/s/AKfycbw58fcEWjgEFWoIyg9_DQS6ZY7l
 // Links: participants ?w=<code> · moderator ?w=<code>#k=<key> (the key is after #, so it never reaches any server log)
 const WS_CODE = (new URLSearchParams(location.search).get("w") || "").trim().toLowerCase();
 const MOD_KEY = (new URLSearchParams(location.hash.slice(1)).get("k") || "").trim();
-const DEMO = !WS_CODE;                      // no workshop in the link → the design demo with sample data
+// The design demo (sample data, nothing is sent) runs only on this computer or with ?demo=1.
+// On the real site a link without ?w= must NOT look like a working questionnaire: it shows "link not valid".
+const DEMO_ALLOWED = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) || location.protocol === "file:" ||
+                     new URLSearchParams(location.search).get("demo") === "1";
+const DEMO = !WS_CODE && DEMO_ALLOWED;
+const NO_LINK = !WS_CODE && !DEMO_ALLOWED;
 let WORKSHOP = DEMO ? "סדנת מנהלים · 16/11/26" : "";
 const SHOW_SCORES_TO_PARTICIPANT = true;   // demo default; live mode uses the workshop's "ציונים למשתתפים" checkbox
 let showScores = SHOW_SCORES_TO_PARTICIPANT;
@@ -493,6 +498,7 @@ const apiPost = (body, tries=4) => call(()=>fetch(API, {method:"POST", headers:{
 const apiGet = (query, tries=3) => call(()=>fetch(API + query), tries);
 
 const PROBLEMS = {
+  no_workshop:      ["חסר קוד סדנה בקישור", "פתחו את הקישור המלא שקיבלתם ממנחה הסדנה (הוא מסתיים ב־?w= ואחריו קוד). בלי הקוד התשובות לא נשמרות."],
   unknown_workshop: ["הקישור לא תקין", "בדקו שהעתקתם את כל הקישור, או בקשו קישור חדש ממנחה הסדנה."],
   bad_workshop:     ["הקישור לא תקין", "בדקו שהעתקתם את כל הקישור, או בקשו קישור חדש ממנחה הסדנה."],
   workshop_closed:  ["השאלון נסגר", "הסדנה הזו כבר לא מקבלת תשובות. לשאלות פנו למנחה הסדנה."],
@@ -817,6 +823,7 @@ async function boot(){
   selfTest();
   if (DEMO){ $("wsName").textContent = WORKSHOP; load(); resume(); return; }
   document.querySelector(".mock").classList.add("hidden");       // the demo switcher is not part of the real site
+  if (NO_LINK) return showProblem("no_workshop");
   if (MOD_KEY) return bootModerator();
   load();
   show("sLoading");
