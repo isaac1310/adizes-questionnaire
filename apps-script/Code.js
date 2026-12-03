@@ -13,7 +13,7 @@
  * Every response is JSON, even on errors, so the phone can tell "rejected" from "offline".
  */
 
-var SERVICE_VERSION = "2026-11-20.1";   // bump on each push; GET ?action=ping shows it
+var SERVICE_VERSION = "2026-12-03.1";   // bump on each push; GET ?action=ping shows it
 var TAB_WORKSHOPS = "Workshops";
 var TAB_SUBMISSIONS = "Submissions";
 var WORKSHOP_HEAD = ["קוד", "שם הסדנה", "תאריך", "פתוח", "ציונים למשתתפים", "משתתפים צפויים (שם בכל שורה)"];
@@ -220,7 +220,9 @@ function setup() {
     sh.getRange(1, 1, 1, t[1].length).setFontWeight("bold").setBackground("#EEF5E6");
   });
   var w = sheet(TAB_WORKSHOPS);
-  w.getRange("D2:E").insertCheckboxes();
+  // Checkboxes are added per row when a workshop is created. Pre-filling the whole column made
+  // Sheets treat 1,000 empty rows as used, so new workshops landed at row 1001. tidyWorkshops() repairs that.
+  tidyWorkshops();
   w.getRange("F2:F").setWrap(true);
   var first = ss.getSheetByName("Sheet1") || ss.getSheetByName("גיליון1");
   if (first && first.getLastRow() === 0 && ss.getSheets().length > 2) ss.deleteSheet(first);
@@ -238,8 +240,36 @@ function menuNewWorkshop() {
 function createWorkshop(name, date) {
   var sh = sheet(TAB_WORKSHOPS), code;
   do { code = newWorkshopCode(Math.random); } while (findWorkshop(code));
-  sh.appendRow([code, sheetSafe(name), date || new Date(), true, true, ""]);
-  sh.getRange(sh.getLastRow(), 4, 1, 2).insertCheckboxes().setValue(true);
+  var row = firstFreeRow(sh);   // right under the last workshop, not after empty checkbox rows
+  sh.getRange(row, 1, 1, 6).setValues([[code, sheetSafe(name), date || new Date(), true, true, ""]]);
+  sh.getRange(row, 4, 1, 2).insertCheckboxes().setValue(true);
   ensureModKey(code);
   return code;
+}
+
+/** First row after the last non-empty workshop code in column A. */
+function firstFreeRow(sh) {
+  var last = sh.getLastRow();
+  if (last < 2) return 2;
+  var codes = sh.getRange(2, 1, last - 1, 1).getValues();
+  for (var i = codes.length - 1; i >= 0; i--) if (String(codes[i][0]).trim()) return i + 3;
+  return 2;
+}
+
+/** Moves workshop rows up under the header and removes leftover empty rows. Never touches a row that has a code. */
+function tidyWorkshops() {
+  var sh = sheet(TAB_WORKSHOPS), last = sh.getLastRow();
+  if (last < 2) return 0;
+  var rows = sh.getRange(2, 1, last - 1, 6).getValues();
+  var keep = rows.filter(function (r) { return String(r[0]).trim(); });
+  var range = sh.getRange(2, 1, last - 1, 6);
+  range.removeCheckboxes(); range.clearContent();
+  if (keep.length) {
+    sh.getRange(2, 1, keep.length, 6).setValues(keep);
+    sh.getRange(2, 4, keep.length, 2).insertCheckboxes();
+    sh.getRange(2, 4, keep.length, 2).setValues(keep.map(function (r) { return [r[3] === true, r[4] !== false]; }));
+  }
+  var extra = sh.getMaxRows() - (keep.length + 1) - 50;   // leave 50 spare rows
+  if (extra > 0) sh.deleteRows(keep.length + 52, extra);
+  return keep.length;
 }
